@@ -485,6 +485,74 @@
     transition: color 0.15s;
   }
   .delete:hover { color: #D9695B; }
+  /* Opens this task in the form at the top so its name and times can be changed. */
+  .edit {
+    flex-shrink: 0;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+  }
+  .edit:hover { color: #EEB868; }
+  li.editing { border-color: var(--accent); }
+  .edit-heading {
+    margin: 0 0 10px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .cancel-edit {
+    align-self: center;
+    color: var(--cream);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .cancel-edit:hover { color: var(--ink); }
+
+  /* The message Java shows after a caught InvalidTaskException. */
+  .notice {
+    margin: 0 0 22px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--coral);
+    background: rgba(240, 134, 107, 0.12);
+    color: var(--coral);
+    font-size: 15px;
+  }
+  /* Filled by the reminder thread. The global li style is undone here
+     so these lines stay a short note, not another task card. */
+  .reminders {
+    margin-bottom: 22px;
+    padding: 16px 18px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--accent-dim);
+    background: var(--surface);
+    backdrop-filter: blur(10px);
+  }
+  .reminders-title {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .reminders ul { margin: 0; padding: 0; }
+  .reminders li {
+    display: block;
+    background: transparent;
+    border: none;
+    padding: 6px 0;
+    margin: 0;
+    border-radius: 0;
+    backdrop-filter: none;
+    animation: none;
+    font-size: 15px;
+    color: var(--cream);
+  }
 
   .empty {
     text-align: center;
@@ -553,24 +621,29 @@
       <path d="M0,5 L900,5" style="stroke: url(#threadGrad2); animation-duration: 3.1s; animation-direction: reverse;"></path>
     </svg>
 
-    <!-- Add-task form: type a task, then pick a start and end time to schedule it
-         for later in the day (e.g. 10:00 PM – 11:00 PM). The schedule is optional —
-         leave both blank to add a task with no set time. -->
-    <form id="task-form" method="post" action="/add">
-      <input type="text" name="text" id="task-input" placeholder="Add something to the list…" autocomplete="off">
+    <!-- Add-task form. Pressing Edit on a task fills this same form
+         and changes the button to Save. Java swaps the placeholders. -->
+    <p class="edit-heading" style="display: __FORM_HEADING_DISPLAY__;">__FORM_HEADING__</p>
+    <form id="task-form" method="post" action="__FORM_ACTION__">
+      __FORM_ID__
+      <input type="text" name="text" id="task-input" value="__FORM_TEXT__" placeholder="Add something to the list…" autocomplete="off">
       <!-- Grouped start/end time fields, each with a small label above it so it's
            clear what "--:--" means instead of two mystery boxes -->
       <div class="time-group">
         <label class="time-label" for="start-input">Start</label>
-        <input type="time" name="start" id="start-input" title="Start time">
+        <input type="time" name="start" id="start-input" value="__FORM_START__" title="Start time">
       </div>
       <span class="time-sep">→</span>
       <div class="time-group">
         <label class="time-label" for="end-input">End</label>
-        <input type="time" name="end" id="end-input" title="End time">
+        <input type="time" name="end" id="end-input" value="__FORM_END__" title="End time">
       </div>
-      <button type="submit">Add</button>
+      <button type="submit">__FORM_BUTTON__</button>
+      __FORM_CANCEL__
     </form>
+
+    <!-- Filled by Java when an add is rejected (empty name or bad time). -->
+    <div class="notice" id="notice" style="display: __NOTICE_DISPLAY__;">__NOTICE__</div>
 
     <!-- Dotted flow line #3 (under the input form) — faster animation -->
     <svg class="flow-thread" width="900" height="10" viewBox="0 0 900 10" preserveAspectRatio="none">
@@ -585,6 +658,9 @@
       </defs>
       <path d="M0,5 L900,5" style="stroke: url(#threadGrad3); animation-duration: 1.9s;"></path>
     </svg>
+
+    <!-- The reminder thread in TaskFlow.java writes these lines. -->
+    <div id="reminders">__REMINDERS__</div>
 
     <!-- Progress row: rotating 3D orb (colored by % complete) + text + gradient bar -->
     <div class="progress-row">
@@ -605,6 +681,8 @@
 
 <!-- Three.js library, used for the background shapes and the progress orb -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- TaskFlow.java replaces this with the real tagline list. Left as-is, it is not valid JSON. -->
+<script type="application/json" id="taglines-data">__TAGLINES_JSON__</script>
 <script>
   /* ---------- Date + live clock ----------
      Updates the date/time text once immediately, then every 15s
@@ -622,8 +700,25 @@
   /* ---------- Rotating tagline ----------
      Cycles through the array below, one phrase every 10 seconds.
      Fades the heading out, swaps the text, then fades it back in. */
-  /* The phrases themselves live in TaskFlow.java. Java pastes them in here. */
-  const taglines = __TAGLINES_JSON__;
+  /* The phrases themselves live in TaskFlow.java. Java pastes them in here.
+     On Vercel there is no Java, so a failed parse uses the same list. */
+  const fallbackTaglines = [
+    "Organize today. Achieve tomorrow.",
+    "Plan better. Do more.",
+    "Your tasks, simplified.",
+    "Turn plans into progress.",
+    "Stay organized. Stay productive.",
+    "Manage every task with confidence.",
+    "Where productivity begins.",
+    "Every task. Every day.",
+    "Make every minute count.",
+    "Your productivity, your way."
+  ];
+  let taglines = fallbackTaglines;
+  try {
+    const parsed = JSON.parse(document.getElementById('taglines-data').textContent.trim());
+    if (Array.isArray(parsed) && parsed.length > 0) taglines = parsed;
+  } catch (e) { /* placeholders are still in the file */ }
   const taglineEl = document.getElementById('tagline');
   let taglineIndex = 0;
   function showNextTagline() {
@@ -641,6 +736,10 @@
   taglineEl.textContent = taglines[0];   // show the first tagline immediately on load
   setInterval(showNextTagline, 10000);   // then rotate every 10 seconds
 
+  /* The 3D scene needs WebGL. If it cannot start, the list still works. */
+  let orbTargetProgress = 0;
+  let orbCanvas = document.getElementById('orb-canvas');
+  try {
   /* ---------- 3D background: drifting wireframe field ----------
      Sets up a Three.js scene with ~40 small icosahedron wireframes
      scattered in space. Each one slowly rotates and bobs up and down,
@@ -721,7 +820,7 @@
      A single small rotating wireframe icosahedron next to the progress
      bar. Its color blends from gray toward a cycling rainbow hue as
      more tasks get completed (orbTargetProgress goes from 0 to 1). */
-  const orbCanvas = document.getElementById('orb-canvas');
+  orbCanvas = document.getElementById('orb-canvas');
   const orbRenderer = new THREE.WebGLRenderer({ canvas: orbCanvas, alpha: true, antialias: true });
   orbRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   orbRenderer.setSize(64, 64);
@@ -735,7 +834,7 @@
   const grayColor = new THREE.Color(0x545C67);           // resting color when 0 tasks are done
   const orbHues = [0x9B7FE8, 0x4FD3B5, 0xE3A74C, 0xF0866B, 0xE86FA0];  // colors it cycles through as progress rises
   // Java writes the completion fraction onto the canvas (0 = none done, 1 = all done).
-  let orbTargetProgress = Number(orbCanvas.dataset.progress || 0);
+  orbTargetProgress = Number(orbCanvas.dataset.progress || 0);
   const orbClock = new THREE.Clock();
 
   function animateOrb() {
@@ -760,6 +859,7 @@
     orbRenderer.render(orbScene, orbCamera);
   }
   animateOrb();
+  } catch (e) { /* no WebGL: keep the page usable */ }
 
   /* ---------- Quote card 3D tilt ----------
      Listens for mouse movement over the card and rotates it based on
@@ -776,6 +876,281 @@
   tiltWrap.addEventListener('mouseleave', () => {
     quoteCard.style.transform = 'rotateY(0deg) rotateX(0deg) scale(1)';
   });
+
+  /* Java fills the page when TaskFlow.java is running. Vercel only
+     has this file, so the placeholders are still here and the browser
+     keeps the list instead. The local demo does not enter this block. */
+  const remindersEl = document.getElementById('reminders');
+  const hostedWithoutJava = document.getElementById('task-list').textContent.includes('__TASK_LIST__');
+  if (hostedWithoutJava) startStaticSite();
+
+  /* The reminder thread decides what to say. This only copies that
+     HTML onto the page every 5 seconds, so a reminder can appear
+     while you are looking at the site. */
+  if (!hostedWithoutJava) {
+    setInterval(() => {
+      fetch('/reminders')
+        .then((res) => res.ok ? res.text() : '')
+        .then((html) => { if (html) remindersEl.innerHTML = html; })
+        .catch(() => {});
+    }, 5000);
+  }
+
+  function startStaticSite() {
+    const quotes = [
+      ["The secret of getting ahead is getting started.", "Mark Twain"],
+      ["Small daily improvements are the key to staggering long-term results.", "James Clear"],
+      ["Do the hard jobs first. The easy jobs will take care of themselves.", "Dale Carnegie"],
+      ["Action is the foundational key to all success.", "Pablo Picasso"],
+      ["You don't have to see the whole staircase, just take the first step.", "Martin Luther King Jr."],
+      ["A year from now you may wish you had started today.", "Karen Lamb"],
+      ["Focus on being productive instead of busy.", "Tim Ferriss"],
+      ["Well begun is half done.", "Aristotle"],
+      ["What you do today can improve all your tomorrows.", "Ralph Marston"],
+      ["One task at a time is the quiet art of finishing things.", "TaskFlow"]
+    ];
+    const storeKey = "taskflow.tasks.v1";
+    let tasks = loadTasks();
+    let nextId = tasks.reduce((max, task) => Math.max(max, task.id), 0) + 1;
+    let editingId = -1;
+    let quoteIndex = 3;
+    const reminders = [];
+    const reminded = new Set();
+
+    const form = document.getElementById('task-form');
+    const noticeEl = document.getElementById('notice');
+    const listEl = document.getElementById('task-list');
+    const emptyEl = document.getElementById('empty-state');
+    const headingEl = document.querySelector('.edit-heading');
+    quoteCard.href = '#';
+
+    function loadTasks() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storeKey) || 'null');
+        if (Array.isArray(saved)) return saved;
+      } catch (e) { /* start fresh */ }
+      return [
+        { id: 1, text: "Move your mouse over the quote card", done: false, start: null, end: null },
+        { id: 2, text: "Add your first real task below", done: false, start: null, end: null }
+      ];
+    }
+    function saveTasks() {
+      localStorage.setItem(storeKey, JSON.stringify(tasks));
+    }
+    function esc(value) {
+      return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function clockText(date) {
+      return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    }
+    function durationText(totalMinutes) {
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      if (hours === 0) return minutes + ' min';
+      if (minutes === 0) return hours + 'h';
+      return hours + 'h ' + minutes + 'm';
+    }
+    function parseTime(value, now) {
+      if (!value) return null;
+      const parts = value.split(':');
+      if (parts.length < 2) throw new Error('Invalid time "' + value + '". Use a time like 10:30.');
+      const date = new Date(now);
+      date.setSeconds(0, 0);
+      date.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+      if (date.getTime() < now.getTime()) date.setDate(date.getDate() + 1);
+      return date;
+    }
+    function schedule(startText, endText) {
+      const now = new Date();
+      const start = parseTime(startText, now);
+      const end = parseTime(endText, now);
+      if ((start == null) !== (end == null)) {
+        throw new Error('Enter both a start time and an end time, or leave both blank.');
+      }
+      if (start && end && end.getTime() <= start.getTime()) end.setDate(end.getDate() + 1);
+      return { start: start, end: end };
+    }
+    function statusOf(task, now) {
+      if (!task.start || !task.end) return 'UNSCHEDULED';
+      const start = new Date(task.start);
+      const end = new Date(task.end);
+      if (!task.done && now > end) return 'OVERDUE';
+      if (!task.done && now >= start && now <= end) return 'ACTIVE';
+      return 'SCHEDULED';
+    }
+    function showNotice(message) {
+      noticeEl.style.display = message ? 'block' : 'none';
+      noticeEl.textContent = message || '';
+    }
+    function showQuote(index) {
+      quoteIndex = index;
+      document.getElementById('quote-text').textContent = '"' + quotes[index][0] + '"';
+      document.getElementById('quote-author').textContent = '— ' + quotes[index][1];
+    }
+    function renderMeta(task) {
+      if (!task.start || !task.end) return '';
+      const now = new Date();
+      const start = new Date(task.start);
+      const end = new Date(task.end);
+      const status = statusOf(task, now);
+      const minutes = Math.round((end - start) / 60000);
+      const endText = clockText(end);
+      const startText = clockText(start);
+      let css = 'task-meta';
+      let sentence = 'Duration ' + durationText(minutes) + ' · <span class="deadline">Done by ' + endText + '</span>';
+      if (status === 'OVERDUE') {
+        css = 'task-meta overdue';
+        sentence = 'Was scheduled ' + startText + '–' + endText + ' · <span class="deadline">Overdue — due by ' + endText + '</span>';
+      } else if (status === 'ACTIVE') {
+        css = 'task-meta active';
+        sentence = 'In progress now · <span class="deadline">Done by ' + endText + '</span>';
+      }
+      return '<div class="' + css + '">⏱ ' + sentence + '</div>';
+    }
+    function render() {
+      const done = tasks.filter(task => task.done).length;
+      document.getElementById('stats-text').textContent = tasks.length === 0 ? 'No tasks yet' : (done + ' of ' + tasks.length + ' done');
+      const fraction = tasks.length === 0 ? 0 : done / tasks.length;
+      document.getElementById('bar-fill').style.width = Math.round(fraction * 100) + '%';
+      orbCanvas.dataset.progress = String(fraction);
+      orbTargetProgress = fraction;
+      emptyEl.style.display = tasks.length === 0 ? 'block' : 'none';
+      listEl.innerHTML = tasks.map(task => {
+        const color = 'c' + (task.id % 5);
+        const doneClass = task.done ? ' done' : '';
+        return '<li' + (task.id === editingId ? ' class="editing"' : '') + '>'
+          + '<button type="button" class="ring ' + color + doneClass + '" data-act="toggle" data-id="' + task.id + '" aria-label="Toggle task"></button>'
+          + '<div class="task-main"><span class="task-text' + doneClass + '">' + esc(task.text) + '</span>' + renderMeta(task) + '</div>'
+          + '<a class="edit" href="#" data-act="edit" data-id="' + task.id + '">Edit</a>'
+          + '<button type="button" class="delete" data-act="delete" data-id="' + task.id + '" aria-label="Delete task">&times;</button>'
+          + '</li>';
+      }).join('');
+      const editing = tasks.find(task => task.id === editingId);
+      headingEl.style.display = editing ? 'block' : 'none';
+      headingEl.textContent = editing ? ('Editing “' + editing.text + '”') : '';
+      form.elements.text.value = editing ? editing.text : '';
+      form.elements.start.value = editing && editing.start ? toInput(editing.start) : '';
+      form.elements.end.value = editing && editing.end ? toInput(editing.end) : '';
+      form.querySelector('button[type="submit"]').textContent = editing ? 'Save' : 'Add';
+      let cancel = form.querySelector('.cancel-edit');
+      if (editing && !cancel) {
+        cancel = document.createElement('a');
+        cancel.className = 'cancel-edit';
+        cancel.href = '#';
+        cancel.textContent = 'Cancel';
+        form.appendChild(cancel);
+      }
+      if (!editing && cancel) cancel.remove();
+      remindersEl.innerHTML = reminders.length === 0 ? '' : (
+        '<div class="reminders"><div class="reminders-title">Reminders</div><ul>'
+        + reminders.slice().reverse().map(line => '<li>' + esc(line) + '</li>').join('')
+        + '</ul></div>'
+      );
+    }
+    function toInput(iso) {
+      const date = new Date(iso);
+      const h = String(date.getHours()).padStart(2, '0');
+      const m = String(date.getMinutes()).padStart(2, '0');
+      return h + ':' + m;
+    }
+    function sendReminders() {
+      const now = new Date();
+      tasks.forEach(task => {
+        if (task.done || !task.start) return;
+        const status = statusOf(task, now);
+        let kind = null;
+        let message = null;
+        if (status === 'OVERDUE') {
+          kind = 'overdue';
+          message = 'Overdue: "' + task.text + '" was due by ' + clockText(new Date(task.end)) + '.';
+        } else if (status === 'ACTIVE') {
+          kind = 'now';
+          message = 'In progress: "' + task.text + '" — finish by ' + clockText(new Date(task.end)) + '.';
+        } else if (status === 'SCHEDULED') {
+          const minutesUntil = Math.round((new Date(task.start) - now) / 60000);
+          if (minutesUntil <= 60) {
+            kind = 'soon';
+            message = 'Starting soon: "' + task.text + '" begins at ' + clockText(new Date(task.start)) + '.';
+          }
+        }
+        if (!kind) return;
+        const key = task.id + ':' + kind;
+        if (reminded.has(key)) return;
+        reminded.add(key);
+        reminders.push(message);
+        if (reminders.length > 6) reminders.shift();
+      });
+      render();
+    }
+
+    quoteCard.addEventListener('click', (event) => {
+      event.preventDefault();
+      let next = quoteIndex;
+      if (quotes.length > 1) {
+        while (next === quoteIndex) next = Math.floor(Math.random() * quotes.length);
+      }
+      showQuote(next);
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = form.elements.text.value.trim();
+      if (!text) {
+        showNotice('Task name cannot be empty. Type what you need to do, then press the button.');
+        return;
+      }
+      let windowTimes;
+      try {
+        windowTimes = schedule(form.elements.start.value, form.elements.end.value);
+      } catch (err) {
+        showNotice(err.message);
+        return;
+      }
+      showNotice('');
+      if (editingId === -1) {
+        tasks.push({ id: nextId++, text: text, done: false, start: windowTimes.start ? windowTimes.start.toISOString() : null, end: windowTimes.end ? windowTimes.end.toISOString() : null });
+      } else {
+        const task = tasks.find(item => item.id === editingId);
+        if (!task) { editingId = -1; render(); return; }
+        task.text = text;
+        task.start = windowTimes.start ? windowTimes.start.toISOString() : null;
+        task.end = windowTimes.end ? windowTimes.end.toISOString() : null;
+        [...reminded].filter(key => key.startsWith(editingId + ':')).forEach(key => reminded.delete(key));
+        editingId = -1;
+      }
+      saveTasks();
+      form.reset();
+      render();
+    });
+    form.addEventListener('click', (event) => {
+      if (!event.target.classList.contains('cancel-edit')) return;
+      event.preventDefault();
+      editingId = -1;
+      showNotice('');
+      render();
+    });
+    listEl.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-act]');
+      if (!target) return;
+      event.preventDefault();
+      const id = Number(target.dataset.id);
+      if (target.dataset.act === 'toggle') {
+        const task = tasks.find(item => item.id === id);
+        if (task) task.done = !task.done;
+      } else if (target.dataset.act === 'delete') {
+        tasks = tasks.filter(item => item.id !== id);
+        if (editingId === id) editingId = -1;
+      } else if (target.dataset.act === 'edit') {
+        editingId = id;
+      }
+      saveTasks();
+      render();
+    });
+
+    showQuote(quoteIndex);
+    showNotice('');
+    render();
+    setInterval(sendReminders, 5000);
+  }
 </script>
 </body>
 </html>
