@@ -4,16 +4,18 @@
   ============================================================
 
   WHAT THIS IS
-  This is one self-contained HTML file. It has no separate backend,
-  server, or database — everything (structure, styling, and logic)
-  lives right here and runs entirely in the visitor's browser.
-  Opening the file in any browser is enough to use the whole app.
+  The look of the site lives in this file. The behavior lives in
+  TaskFlow.java. Run that program, then open http://127.0.0.1:8080
+  — adding, checking, deleting, quotes, and schedule status all
+  happen in Java, which sends this page back filled in.
 
-  THE THREE PARTS OF ANY WEBSITE, AND WHERE THEY ARE HERE:
-    1. HTML  (structure)  → the <body> section: the boxes/elements on screen
+  WHERE EACH PART LIVES:
+    1. HTML  (structure)  → the <body> section: the boxes on screen
     2. CSS   (styling)    → the <style> section: colors, fonts, layout, animation
-    3. JS    (behavior)   → the <script> section at the bottom: what happens
-                             when you click, type, or when time passes
+    3. Java  (logic)      → TaskFlow.java: the task list, quotes, schedule
+                             status, and progress. Open that file to explain it.
+    4. A short script     → visuals Java cannot draw: the 3D background,
+                             the orb, the headline fade, and the live clock
 
   KEY FEATURES AND HOW THEY WORK, IN PLAIN ENGLISH:
     • Rotating headline   — a list of taglines swapped every 10 seconds
@@ -22,14 +24,14 @@
                              and tilts in 3D by tracking the mouse position
     • Animated dotted lines — decorative SVG lines with a moving dash pattern
     • Add-a-task form     — typing a task + optional start/end time and
-                             pressing "Add" pushes a new entry into a JS array
-    • Task list            — that JS array is the single "source of truth";
-                             every change (add/check/delete) re-draws the
-                             whole list from that array (a common web pattern
-                             often described as: "state in, HTML out")
-    • Schedule status      — compares each task's start/end time to the
-                             current time to label it Scheduled / In progress
-                             / Overdue, and re-checks every 30 seconds
+                             pressing "Add" sends the form to TaskFlow.java,
+                             which appends a Task object to its ArrayList
+    • Task list            — that ArrayList is the single source of truth;
+                             Java rebuilds this part of the page from the
+                             list after every add, check, or delete
+    • Schedule status      — Java compares each task's start/end time to
+                             the current time and labels it Scheduled /
+                             In progress / Overdue on every page load
     • 3D background        — powered by the Three.js library: floating
                              wireframe shapes rendered onto a <canvas>,
                              animated continuously in a render loop
@@ -46,12 +48,12 @@
        form, and task list.
     2. Open the <style> section and explain the CSS variables at the
        top (colors) — changing one variable re-themes the whole site.
-    3. Open the <script> section and explain the `tasks` array — it's
-       just a list of JavaScript objects, and the render() function
-       is the only place that touches the HTML task list directly.
-    4. Point out that every user action (typing, clicking, checking a
-       box) ends by calling render() again, which is why the UI always
-       matches the data.
+    3. Open TaskFlow.java and explain the `tasks` list — it is an
+       ArrayList of Task objects. addTask, toggleTask, and deleteTask
+       are the only places that change it.
+    4. Point out that every button sends a request to Java, and Java
+       answers with this page rebuilt from that list, which is why
+       the screen always matches the data.
   ============================================================
 -->
 <!DOCTYPE html>
@@ -60,7 +62,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TaskFlow — a colourful, interactive to-do list</title>
-<meta name="description" content="A colourful, interactive to-do list that runs entirely in the browser.">
+<meta name="description" content="A colourful, interactive to-do list. The page is HTML and CSS; the logic is Java.">
 <!-- Google Fonts: Fraunces (serif, used for headline/quotes) + Space Grotesk (sans, used for UI text) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
@@ -207,6 +209,12 @@
   .quote-card:hover {
     border-color: var(--accent-dim);
     box-shadow: 0 20px 40px -20px rgba(0,0,0,0.6);
+  }
+  /* The card is a link to /quote, which TaskFlow.java answers by picking a new quote. */
+  a.quote-card {
+    display: block;
+    color: inherit;
+    text-decoration: none;
   }
   /* Soft amber glow ("lamp light") behind the quote text, pulsing gently */
   .quote-card::before {
@@ -393,6 +401,9 @@
     transform: translateX(30px) scale(0.96);
     opacity: 0;
   }
+  /* The check and delete buttons sit inside forms that post to Java.
+     display: contents lets those buttons stay in this row's layout. */
+  li form { display: contents; }
   @keyframes rise {
     from { opacity: 0; transform: translateY(6px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -408,6 +419,10 @@
     align-items: center;
     justify-content: center;
     transition: border-color 0.15s, transform 0.2s ease;
+    padding: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
   }
   .ring:hover { border-color: var(--accent); transform: scale(1.1); }
   .ring.done {
@@ -495,7 +510,7 @@
     </div>
 
     <!-- Headline: text is swapped every 10s by the rotating-tagline script -->
-    <h1 id="tagline">Let's get flowing</h1>
+    <h1 id="tagline">__TAGLINE__</h1>
 
     <!-- Today's date, filled in by JS on load -->
     <div class="date" id="date"></div>
@@ -517,11 +532,11 @@
     <!-- Quote card: click anywhere on it to show a new random quote.
          tilt-wrap listens for mouse position and rotates the card in 3D. -->
     <div class="tilt-wrap" id="tilt-wrap">
-      <div class="quote-card" id="quote-card">
-        <p class="quote-text" id="quote-text"></p>
-        <p class="quote-author" id="quote-author"></p>
+      <a class="quote-card" id="quote-card" href="/quote">
+        <p class="quote-text" id="quote-text">"__QUOTE_TEXT__"</p>
+        <p class="quote-author" id="quote-author">— __QUOTE_AUTHOR__</p>
         <p class="quote-hint">Tap for another</p>
-      </div>
+      </a>
     </div>
 
     <!-- Dotted flow line #2 (under the quote card) — reverse direction, different speed -->
@@ -541,18 +556,18 @@
     <!-- Add-task form: type a task, then pick a start and end time to schedule it
          for later in the day (e.g. 10:00 PM – 11:00 PM). The schedule is optional —
          leave both blank to add a task with no set time. -->
-    <form id="task-form">
-      <input type="text" id="task-input" placeholder="Add something to the list…" autocomplete="off">
+    <form id="task-form" method="post" action="/add">
+      <input type="text" name="text" id="task-input" placeholder="Add something to the list…" autocomplete="off">
       <!-- Grouped start/end time fields, each with a small label above it so it's
            clear what "--:--" means instead of two mystery boxes -->
       <div class="time-group">
         <label class="time-label" for="start-input">Start</label>
-        <input type="time" id="start-input" title="Start time">
+        <input type="time" name="start" id="start-input" title="Start time">
       </div>
       <span class="time-sep">→</span>
       <div class="time-group">
         <label class="time-label" for="end-input">End</label>
-        <input type="time" id="end-input" title="End time">
+        <input type="time" name="end" id="end-input" title="End time">
       </div>
       <button type="submit">Add</button>
     </form>
@@ -573,16 +588,18 @@
 
     <!-- Progress row: rotating 3D orb (colored by % complete) + text + gradient bar -->
     <div class="progress-row">
-      <canvas id="orb-canvas"></canvas>
+      <canvas id="orb-canvas" data-progress="__ORB_PROGRESS__"></canvas>
       <div class="progress-info">
-        <div class="stats-text" id="stats-text"></div>
-        <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+        <div class="stats-text" id="stats-text">__STATS__</div>
+        <div class="bar"><div class="bar-fill" id="bar-fill" style="width: __BAR_WIDTH__"></div></div>
       </div>
     </div>
 
-    <!-- Task list: populated entirely by JS (render() function below) -->
-    <ul id="task-list"></ul>
-    <div class="empty" id="empty-state" style="display:none;">A quiet list. Add the first thing on your mind.</div>
+    <!-- Task list: TaskFlow.java writes one <li> per task into this spot -->
+    <ul id="task-list">
+      __TASK_LIST__
+    </ul>
+    <div class="empty" id="empty-state" style="display: __EMPTY_DISPLAY__;">A quiet list. Add the first thing on your mind.</div>
   </div>
 </div>
 
@@ -605,18 +622,8 @@
   /* ---------- Rotating tagline ----------
      Cycles through the array below, one phrase every 10 seconds.
      Fades the heading out, swaps the text, then fades it back in. */
-  const taglines = [
-    "Organize today. Achieve tomorrow.",
-    "Plan better. Do more.",
-    "Your tasks, simplified.",
-    "Turn plans into progress.",
-    "Stay organized. Stay productive.",
-    "Manage every task with confidence.",
-    "Where productivity begins.",
-    "Every task. Every day.",
-    "Make every minute count.",
-    "Your productivity, your way."
-  ];
+  /* The phrases themselves live in TaskFlow.java. Java pastes them in here. */
+  const taglines = __TAGLINES_JSON__;
   const taglineEl = document.getElementById('tagline');
   let taglineIndex = 0;
   function showNextTagline() {
@@ -727,7 +734,8 @@
 
   const grayColor = new THREE.Color(0x545C67);           // resting color when 0 tasks are done
   const orbHues = [0x9B7FE8, 0x4FD3B5, 0xE3A74C, 0xF0866B, 0xE86FA0];  // colors it cycles through as progress rises
-  let orbTargetProgress = 0;   // 0 = no tasks done, 1 = all tasks done (set by render() below)
+  // Java writes the completion fraction onto the canvas (0 = none done, 1 = all done).
+  let orbTargetProgress = Number(orbCanvas.dataset.progress || 0);
   const orbClock = new THREE.Clock();
 
   function animateOrb() {
@@ -768,207 +776,6 @@
   tiltWrap.addEventListener('mouseleave', () => {
     quoteCard.style.transform = 'rotateY(0deg) rotateX(0deg) scale(1)';
   });
-
-  /* ---------- Quotes ----------
-     Static array of quote objects. showQuote() picks a random one
-     (never repeating the last one shown) and cross-fades the text. */
-  const quotes = [
-    { text: "The secret of getting ahead is getting started.", author: "Mark Twain" },
-    { text: "Small daily improvements are the key to staggering long-term results.", author: "James Clear" },
-    { text: "Do the hard jobs first. The easy jobs will take care of themselves.", author: "Dale Carnegie" },
-    { text: "Action is the foundational key to all success.", author: "Pablo Picasso" },
-    { text: "You don't have to see the whole staircase, just take the first step.", author: "Martin Luther King Jr." },
-    { text: "A year from now you may wish you had started today.", author: "Karen Lamb" },
-    { text: "Focus on being productive instead of busy.", author: "Tim Ferriss" },
-    { text: "Well begun is half done.", author: "Aristotle" },
-    { text: "What you do today can improve all your tomorrows.", author: "Ralph Marston" },
-    { text: "One task at a time is the quiet art of finishing things.", author: "TaskFlow" }
-  ];
-  const quoteText = document.getElementById('quote-text');
-  const quoteAuthor = document.getElementById('quote-author');
-  let lastQuote = -1;
-
-  function showQuote() {
-    let i = Math.floor(Math.random() * quotes.length);
-    // Re-roll if we happened to pick the same quote that's already showing
-    if (quotes.length > 1) { while (i === lastQuote) i = Math.floor(Math.random() * quotes.length); }
-    lastQuote = i;
-    // Fade out, then swap the text and fade back in (matches the CSS opacity transition)
-    quoteText.style.opacity = 0;
-    quoteAuthor.style.opacity = 0;
-    setTimeout(() => {
-      quoteText.textContent = '"' + quotes[i].text + '"';
-      quoteAuthor.textContent = '— ' + quotes[i].author;
-      quoteText.style.opacity = 1;
-      quoteAuthor.style.opacity = 1;
-    }, 180);
-  }
-  quoteCard.addEventListener('click', showQuote);   // clicking the card shows a new quote
-  showQuote();   // show one immediately on page load
-
-  /* ---------- Tasks ----------
-     `tasks` is the single source of truth (an array of
-     {id, text, done, startAt, endAt}). Every change calls render(),
-     which wipes and rebuilds the <ul> from this array — a simple
-     one-way data flow pattern.
-     - startAt / endAt: Date objects for the scheduled window
-       (e.g. 10:00 PM – 11:00 PM). Both are null if no schedule was set. */
-  let tasks = [
-    { id: 1, text: 'Move your mouse over the quote card', done: false, startAt: null, endAt: null },
-    { id: 2, text: 'Add your first real task below', done: false, startAt: null, endAt: null }
-  ];
-
-  const form = document.getElementById('task-form');
-  const input = document.getElementById('task-input');
-  const startInput = document.getElementById('start-input');
-  const endInput = document.getElementById('end-input');
-  const list = document.getElementById('task-list');
-  const statsText = document.getElementById('stats-text');
-  const barFill = document.getElementById('bar-fill');
-  const emptyState = document.getElementById('empty-state');
-
-  // Formats a Date as a short local time string, e.g. "4:15 PM"
-  function formatTime(date) {
-    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  }
-
-  // Formats a duration in minutes as a friendly string, e.g. "1h 30m" or "45 min"
-  function formatDuration(totalMinutes) {
-    const h = Math.floor(totalMinutes / 60);
-    const m = totalMinutes % 60;
-    if (h === 0) return `${m} min`;
-    if (m === 0) return `${h}h`;
-    return `${h}h ${m}m`;
-  }
-
-  // Converts a "HH:MM" value from an <input type="time"> into today's Date object.
-  // If that time has already passed today, it's assumed to mean tomorrow instead —
-  // so scheduling "10 PM" at 11 PM tonight correctly means tomorrow at 10 PM.
-  function timeStringToDate(timeStr) {
-    if (!timeStr) return null;
-    const [hours, minutes] = timeStr.split(':').map(Number);
-    const date = new Date();
-    date.setHours(hours, minutes, 0, 0);
-    if (date < new Date()) date.setDate(date.getDate() + 1);
-    return date;
-  }
-
-  function render() {
-    list.innerHTML = '';   // clear the current list before rebuilding it
-
-    // Empty-state: no tasks at all
-    if (tasks.length === 0) {
-      emptyState.style.display = 'block';
-      statsText.textContent = 'No tasks yet';
-      barFill.style.width = '0%';
-      orbTargetProgress = 0;
-      return;
-    }
-    emptyState.style.display = 'none';
-
-    // Update the "X of Y done" text, the progress bar width, and the 3D orb's progress
-    const doneCount = tasks.filter(t => t.done).length;
-    const fraction = doneCount / tasks.length;
-    statsText.textContent = `${doneCount} of ${tasks.length} done`;
-    barFill.style.width = Math.round(fraction * 100) + '%';
-    orbTargetProgress = fraction;
-
-    // Build one <li> per task
-    tasks.forEach(task => {
-      const li = document.createElement('li');
-
-      // Cycle each task through 5 ring colors (c0-c4) based on its id
-      const colorClass = 'c' + (task.id % 5);
-      const ring = document.createElement('div');
-      ring.className = 'ring ' + colorClass + (task.done ? ' done' : '');
-      ring.onclick = () => { task.done = !task.done; render(); };  // toggle done, then re-render
-
-      const text = document.createElement('span');
-      text.className = 'task-text' + (task.done ? ' done' : '');
-      text.textContent = task.text;
-
-      // Wrap the task text + optional duration/deadline line together
-      const main = document.createElement('div');
-      main.className = 'task-main';
-      main.appendChild(text);
-
-      // Only show the meta line if this task has a scheduled time window
-      if (task.startAt && task.endAt) {
-        const now = new Date();
-        const overdue = !task.done && now > task.endAt;        // window has passed, not finished
-        const active = !task.done && now >= task.startAt && now <= task.endAt; // happening right now
-        const durationMins = Math.round((task.endAt - task.startAt) / 60000);  // ms → minutes
-
-        const meta = document.createElement('div');
-        meta.className = 'task-meta' + (overdue ? ' overdue' : active ? ' active' : '');
-
-        // Build a readable sentence: schedule window, duration, and a "done by" style line
-        let sentence;
-        if (overdue) {
-          sentence = `Was scheduled ${formatTime(task.startAt)}–${formatTime(task.endAt)} · <span class="deadline">Overdue — due by ${formatTime(task.endAt)}</span>`;
-        } else if (active) {
-          sentence = `In progress now · <span class="deadline">Done by ${formatTime(task.endAt)}</span>`;
-        } else {
-          sentence = `Duration ${formatDuration(durationMins)} · <span class="deadline">Done by ${formatTime(task.endAt)}</span>`;
-        }
-        meta.innerHTML = `⏱ ${sentence}`;
-        main.appendChild(meta);
-      }
-
-      const del = document.createElement('button');
-      del.className = 'delete';
-      del.innerHTML = '&times;';
-      del.onclick = () => {
-        li.classList.add('removing');   // triggers the CSS slide-out animation
-        setTimeout(() => {
-          tasks = tasks.filter(t => t.id !== task.id);   // actually remove it after the animation
-          render();
-        }, 180);
-      };
-
-      li.appendChild(ring);
-      li.appendChild(main);
-      li.appendChild(del);
-      list.appendChild(li);
-    });
-  }
-
-  // Handle the "Add" form submission: create a new task and re-render
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();   // stop the page from reloading (default form behavior)
-    const value = input.value.trim();
-    if (!value) return;   // ignore empty submissions
-
-    // Read the optional start/end schedule. Both must be filled in to count.
-    let startAt = timeStringToDate(startInput.value);
-    let endAt = timeStringToDate(endInput.value);
-    if (startAt && endAt) {
-      // If the end time rolled over to "tomorrow" but start didn't (e.g. 11 PM – 12 AM),
-      // push the end date forward a day so it's still after the start.
-      if (endAt <= startAt) endAt.setDate(endAt.getDate() + 1);
-    } else {
-      startAt = null;
-      endAt = null;
-    }
-
-    tasks.push({
-      id: Date.now(),          // Date.now() gives each task a unique id
-      text: value,
-      done: false,
-      startAt: startAt,
-      endAt: endAt
-    });
-    input.value = '';
-    startInput.value = '';
-    endInput.value = '';
-    render();
-  });
-
-  render();   // initial render on page load
-
-  // Re-render every 30s so any scheduled task flips live between
-  // "Scheduled" → "Now" → "Overdue" as the clock moves
-  setInterval(render, 30000);
 </script>
 </body>
 </html>
