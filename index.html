@@ -916,6 +916,7 @@
     let quoteIndex = 3;
     const reminders = [];
     const reminded = new Set();
+    let lastReminderPaint = '';
 
     const form = document.getElementById('task-form');
     const noticeEl = document.getElementById('notice');
@@ -923,6 +924,15 @@
     const emptyEl = document.getElementById('empty-state');
     const headingEl = document.querySelector('.edit-heading');
     quoteCard.href = '#';
+    /* Java swaps these for a hidden id and a Cancel link. On Vercel they
+       would otherwise sit in the form as plain text. */
+    Array.from(form.childNodes).forEach(node => {
+      if (node.nodeType === Node.TEXT_NODE && /__[A-Z0-9_]+__/.test(node.textContent)) node.remove();
+    });
+    ['text', 'start', 'end'].forEach(name => {
+      const field = form.elements[name];
+      if (field && String(field.value).includes('__')) field.value = '';
+    });
 
     function loadTasks() {
       try {
@@ -1007,7 +1017,7 @@
       }
       return '<div class="' + css + '">⏱ ' + sentence + '</div>';
     }
-    function render() {
+    function render(updateForm) {
       const done = tasks.filter(task => task.done).length;
       document.getElementById('stats-text').textContent = tasks.length === 0 ? 'No tasks yet' : (done + ' of ' + tasks.length + ' done');
       const fraction = tasks.length === 0 ? 0 : done / tasks.length;
@@ -1026,21 +1036,23 @@
           + '</li>';
       }).join('');
       const editing = tasks.find(task => task.id === editingId);
-      headingEl.style.display = editing ? 'block' : 'none';
-      headingEl.textContent = editing ? ('Editing “' + editing.text + '”') : '';
-      form.elements.text.value = editing ? editing.text : '';
-      form.elements.start.value = editing && editing.start ? toInput(editing.start) : '';
-      form.elements.end.value = editing && editing.end ? toInput(editing.end) : '';
-      form.querySelector('button[type="submit"]').textContent = editing ? 'Save' : 'Add';
-      let cancel = form.querySelector('.cancel-edit');
-      if (editing && !cancel) {
-        cancel = document.createElement('a');
-        cancel.className = 'cancel-edit';
-        cancel.href = '#';
-        cancel.textContent = 'Cancel';
-        form.appendChild(cancel);
+      if (updateForm) {
+        headingEl.style.display = editing ? 'block' : 'none';
+        headingEl.textContent = editing ? ('Editing “' + editing.text + '”') : '';
+        form.elements.text.value = editing ? editing.text : '';
+        form.elements.start.value = editing && editing.start ? toInput(editing.start) : '';
+        form.elements.end.value = editing && editing.end ? toInput(editing.end) : '';
+        form.querySelector('button[type="submit"]').textContent = editing ? 'Save' : 'Add';
+        let cancel = form.querySelector('.cancel-edit');
+        if (editing && !cancel) {
+          cancel = document.createElement('a');
+          cancel.className = 'cancel-edit';
+          cancel.href = '#';
+          cancel.textContent = 'Cancel';
+          form.appendChild(cancel);
+        }
+        if (!editing && cancel) cancel.remove();
       }
-      if (!editing && cancel) cancel.remove();
       remindersEl.innerHTML = reminders.length === 0 ? '' : (
         '<div class="reminders"><div class="reminders-title">Reminders</div><ul>'
         + reminders.slice().reverse().map(line => '<li>' + esc(line) + '</li>').join('')
@@ -1080,7 +1092,11 @@
         reminders.push(message);
         if (reminders.length > 6) reminders.shift();
       });
-      render();
+      const signature = reminders.join('|') + '|' + tasks.map(task => task.id + statusOf(task, now)).join(',');
+      if (signature !== lastReminderPaint) {
+        lastReminderPaint = signature;
+        render(false);
+      }
     }
 
     quoteCard.addEventListener('click', (event) => {
@@ -1119,14 +1135,14 @@
       }
       saveTasks();
       form.reset();
-      render();
+      render(true);
     });
     form.addEventListener('click', (event) => {
       if (!event.target.classList.contains('cancel-edit')) return;
       event.preventDefault();
       editingId = -1;
       showNotice('');
-      render();
+      render(true);
     });
     listEl.addEventListener('click', (event) => {
       const target = event.target.closest('[data-act]');
@@ -1143,12 +1159,12 @@
         editingId = id;
       }
       saveTasks();
-      render();
+      render(target.dataset.act !== 'toggle');
     });
 
     showQuote(quoteIndex);
     showNotice('');
-    render();
+    render(true);
     setInterval(sendReminders, 5000);
   }
 </script>
