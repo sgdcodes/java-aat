@@ -1,0 +1,974 @@
+<!--
+  ============================================================
+  TASKFLOW — a single-file, colorful, interactive to-do list
+  ============================================================
+
+  WHAT THIS IS
+  This is one self-contained HTML file. It has no separate backend,
+  server, or database — everything (structure, styling, and logic)
+  lives right here and runs entirely in the visitor's browser.
+  Opening the file in any browser is enough to use the whole app.
+
+  THE THREE PARTS OF ANY WEBSITE, AND WHERE THEY ARE HERE:
+    1. HTML  (structure)  → the <body> section: the boxes/elements on screen
+    2. CSS   (styling)    → the <style> section: colors, fonts, layout, animation
+    3. JS    (behavior)   → the <script> section at the bottom: what happens
+                             when you click, type, or when time passes
+
+  KEY FEATURES AND HOW THEY WORK, IN PLAIN ENGLISH:
+    • Rotating headline   — a list of taglines swapped every 10 seconds
+    • Live clock & date   — read from the browser's own clock, updates itself
+    • Random quote card   — picks a random quote from a fixed list on click,
+                             and tilts in 3D by tracking the mouse position
+    • Animated dotted lines — decorative SVG lines with a moving dash pattern
+    • Add-a-task form     — typing a task + optional start/end time and
+                             pressing "Add" pushes a new entry into a JS array
+    • Task list            — that JS array is the single "source of truth";
+                             every change (add/check/delete) re-draws the
+                             whole list from that array (a common web pattern
+                             often described as: "state in, HTML out")
+    • Schedule status      — compares each task's start/end time to the
+                             current time to label it Scheduled / In progress
+                             / Overdue, and re-checks every 30 seconds
+    • 3D background        — powered by the Three.js library: floating
+                             wireframe shapes rendered onto a <canvas>,
+                             animated continuously in a render loop
+    • 3D progress orb       — a second, small Three.js scene whose color
+                             and size reflect what % of tasks are done
+
+  EXTERNAL RESOURCES THIS FILE LOADS (requires internet to work):
+    • Google Fonts (Fraunces + Space Grotesk) — the two custom typefaces
+    • Three.js (from a CDN) — the 3D graphics library used for the
+      background shapes and the progress orb
+
+  HOW TO EXPLAIN THIS TO SOMEONE ELSE, STEP BY STEP:
+    1. Show them the page running — point out the header, quote card,
+       form, and task list.
+    2. Open the <style> section and explain the CSS variables at the
+       top (colors) — changing one variable re-themes the whole site.
+    3. Open the <script> section and explain the `tasks` array — it's
+       just a list of JavaScript objects, and the render() function
+       is the only place that touches the HTML task list directly.
+    4. Point out that every user action (typing, clicking, checking a
+       box) ends by calling render() again, which is why the UI always
+       matches the data.
+  ============================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TaskFlow — a colourful, interactive to-do list</title>
+<meta name="description" content="A colourful, interactive to-do list that runs entirely in the browser.">
+<!-- Google Fonts: Fraunces (serif, used for headline/quotes) + Space Grotesk (sans, used for UI text) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&amp;family=Space+Grotesk:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+  /* ===================== COLOR VARIABLES ===================== *
+   * All colors are defined once here as CSS variables so the    *
+   * whole theme can be changed by editing just this block.       */
+  :root {
+    --bg: #060810;                          /* page background (near-black) */
+    --surface: rgba(27, 33, 41, 0.68);      /* semi-transparent card background */
+    --line: #2A323C;                        /* default border color */
+    --ink: #EDEBE4;                         /* main text color (off-white) */
+    --ink-soft: #8B929C;                    /* secondary text color */
+    --ink-faint: #545C67;                   /* faint text / disabled state */
+    --cream: #E3D5B8;                       /* warm cream — replaces faint grey for readability */
+    --accent: #E3A74C;                      /* amber accent color */
+    --accent-dim: #B98737;                  /* darker amber, used on hover */
+    --accent-glow: rgba(227, 167, 76, 0.16);/* soft amber glow behind quote card */
+    --done: #4A515B;                        /* color for completed task text */
+    --violet: #9B7FE8;                      /* accent color 2 */
+    --teal: #4FD3B5;                        /* accent color 3 */
+    --coral: #F0866B;                       /* accent color 4 */
+    --pink: #E86FA0;                        /* accent color 5 */
+  }
+  /* Reset box model so padding/border don't add to element width */
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: 'Space Grotesk', sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+    overflow-x: hidden;   /* prevents horizontal scrollbar from the 3D canvas */
+  }
+  /* Full-screen canvas that Three.js draws the floating 3D shapes onto.
+     Fixed position + z-index:0 keeps it pinned behind all the content. */
+  #bg-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+  }
+  /* Centers the whole app card in the middle of the page */
+  .wrap {
+    position: relative;
+    z-index: 1;           /* sits above the background canvas */
+    display: flex;
+    justify-content: center;
+    padding: 80px 40px 100px;
+  }
+  .app { width: 100%; max-width: 900px; }  /* controls overall site width */
+
+  /* ---------- Header: logo, clock, headline, date ---------- */
+  .top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 4px;
+  }
+  /* "TaskFlow" logo text with an animated rainbow gradient fill */
+  .eyebrow {
+    font-size: 27px;
+    letter-spacing: 0.12em;
+    font-weight: 700;
+    background: linear-gradient(90deg, var(--violet), var(--teal), var(--coral), var(--pink));
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;            /* makes the gradient show through the text */
+    animation: hue-shift 8s linear infinite;
+  }
+  /* Slides the gradient background sideways to create a moving color effect.
+     Reused by the eyebrow logo and the progress bar fill below. */
+  @keyframes hue-shift {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 300% 50%; }
+  }
+  .clock {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--coral);           /* bright color per user request */
+    font-variant-numeric: tabular-nums;  /* keeps digits aligned as time updates */
+  }
+  /* Main rotating headline (e.g. "Manage every task with confidence.") */
+  h1 {
+    font-family: 'Fraunces', serif;
+    font-weight: 600;
+    font-size: 64px;
+    line-height: 1.05;
+    margin: 10px 0 6px;
+    letter-spacing: -0.01em;
+    text-shadow: 0 0 30px rgba(0,0,0,0.5);
+    transition: opacity 0.4s ease, transform 0.4s ease; /* used for the fade between taglines */
+  }
+  .date {
+    color: var(--teal);            /* bright color per user request */
+    font-weight: 500;
+    font-size: 23px;
+    margin-bottom: 24px;
+  }
+
+  /* ---------- Flow thread: straight animated dotted line ----------
+     Three of these are used on the page (under the date, under the
+     quote card, under the input form). Each is an SVG with a single
+     straight <path>. stroke-dasharray creates the dots/gaps, and the
+     keyframe animation slides stroke-dashoffset to make them "flow". */
+  .flow-thread {
+    display: block;
+    width: 100%;
+    height: 10px;
+    margin-bottom: 32px;
+    overflow: visible;
+  }
+  .flow-thread path {
+    fill: none;
+    stroke: url(#threadGrad);      /* colored using the gradient defined in the SVG */
+    stroke-width: 4;
+    stroke-linecap: round;         /* makes each dash a rounded dot */
+    stroke-dasharray: 4 13;        /* 4px dot, 13px gap, repeated */
+    animation: thread-flow 2.5s linear infinite;
+    opacity: 1;
+  }
+  @keyframes thread-flow {
+    to { stroke-dashoffset: -170; } /* shifts the dash pattern to animate motion */
+  }
+
+  /* ---------- Quote card with real 3D tilt ---------- */
+  .tilt-wrap { perspective: 800px; margin-bottom: 44px; } /* perspective enables the 3D tilt effect */
+  .quote-card {
+    position: relative;
+    background: var(--surface);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 36px 40px;
+    overflow: hidden;
+    cursor: pointer;
+    transform-style: preserve-3d;
+    transition: transform 0.12s ease-out, border-color 0.2s ease, box-shadow 0.2s ease;
+    will-change: transform;
+  }
+  .quote-card:hover {
+    border-color: var(--accent-dim);
+    box-shadow: 0 20px 40px -20px rgba(0,0,0,0.6);
+  }
+  /* Soft amber glow ("lamp light") behind the quote text, pulsing gently */
+  .quote-card::before {
+    content: "";
+    position: absolute;
+    top: -60%;
+    left: 50%;
+    width: 320px;
+    height: 320px;
+    transform: translateX(-50%) translateZ(0);
+    background: radial-gradient(circle, var(--accent-glow), transparent 70%);
+    animation: flicker 6s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes flicker {
+    0%, 100% { opacity: 0.7; }
+    50% { opacity: 1; }
+  }
+  .quote-text {
+    position: relative;
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-weight: 500;
+    font-size: 28px;
+    line-height: 1.5;
+    color: var(--ink);
+    margin: 0 0 14px;
+    transition: opacity 0.25s ease;
+    transform: translateZ(24px);
+  }
+  .quote-author {
+    position: relative;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    text-transform: uppercase;
+    transform: translateZ(18px);
+  }
+  .quote-hint {
+    position: relative;
+    font-size: 16px;
+    color: var(--cream);
+    margin-top: 14px;
+    transform: translateZ(12px);
+  }
+
+  /* ---------- Add-task form ---------- */
+  form {
+    display: flex;
+    flex-wrap: wrap;   /* lets the time fields drop to a new line on narrow screens */
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  input[type="text"] {
+    flex: 1;
+    min-width: 200px;
+    padding: 18px 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: 17px;
+    background: var(--surface);
+    backdrop-filter: blur(10px);
+    color: var(--ink);
+    font-family: 'Space Grotesk', sans-serif;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input[type="text"]::placeholder { color: var(--cream); opacity: 0.5; }
+  input[type="text"]:focus { border-color: var(--accent); }
+  /* Start/end time fields used to schedule a task (e.g. 10:00 PM – 11:00 PM) */
+  .time-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .time-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cream);
+    padding-left: 2px;
+  }
+  input[type="time"] {
+    color-scheme: dark;   /* makes the native browser time picker UI match the dark theme */
+    width: 140px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 500;
+    background: var(--surface);
+    backdrop-filter: blur(10px);
+    color: var(--ink);
+    font-family: 'Space Grotesk', sans-serif;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input[type="time"]:focus { border-color: var(--accent); }
+  /* The default clock icon renders almost invisible on a dark background —
+     invert it so it's clearly visible, and tint it on hover for a nice touch */
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.7) sepia(1) saturate(4) hue-rotate(360deg);
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 0.15s;
+  }
+  input[type="time"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+  .time-sep {
+    display: flex;
+    align-items: flex-end;
+    padding-bottom: 14px;
+    color: var(--accent);
+    font-size: 16px;
+    flex-shrink: 0;
+  }
+  button[type="submit"] {
+    padding: 0 32px;
+    border: none;
+    border-radius: 12px;
+    background: var(--accent);
+    color: #1A1406;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  button[type="submit"]:hover { background: #EEB868; }
+  button[type="submit"]:active { transform: scale(0.96); }
+
+  /* ---------- Progress row: 3D orb + text + gradient progress bar ---------- */
+  .progress-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-bottom: 22px;
+  }
+  #orb-canvas {
+    width: 64px;    /* size of the small Three.js canvas holding the rotating orb */
+    height: 64px;
+    flex-shrink: 0;
+  }
+  .progress-info { flex: 1; }
+  .stats-text {
+    font-size: 14px;
+    color: var(--cream);
+    letter-spacing: 0.03em;
+    margin-bottom: 8px;
+  }
+  .bar {
+    height: 4px;
+    background: var(--line);
+    border-radius: 2px;
+    overflow: hidden;   /* clips the fill bar to rounded corners */
+  }
+  /* Rainbow gradient fill whose width grows with task completion,
+     reusing the hue-shift animation defined earlier for constant motion */
+  .bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--violet), var(--teal), var(--accent), var(--coral), var(--pink));
+    background-size: 300% 100%;
+    animation: hue-shift 6s linear infinite;
+    border-radius: 2px;
+    transition: width 0.4s ease;
+  }
+
+  /* ---------- Task list ---------- */
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 22px;
+    background: var(--surface);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    animation: rise 0.25s ease;
+    transition: transform 0.15s ease, opacity 0.2s ease;
+  }
+  li.removing {
+    transform: translateX(30px) scale(0.96);
+    opacity: 0;
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .ring {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid var(--ink-faint);
+    flex-shrink: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: border-color 0.15s, transform 0.2s ease;
+  }
+  .ring:hover { border-color: var(--accent); transform: scale(1.1); }
+  .ring.done {
+    animation: pop 0.3s ease;   /* little "bounce" when a task is checked off */
+  }
+  /* Each task is assigned one of 5 colors (c0-c4) in a round-robin,
+     so the checked circles look varied instead of always the same color */
+  .ring.c0.done { border-color: var(--violet); background: var(--violet); }
+  .ring.c1.done { border-color: var(--teal); background: var(--teal); }
+  .ring.c2.done { border-color: var(--accent); background: var(--accent); }
+  .ring.c3.done { border-color: var(--coral); background: var(--coral); }
+  .ring.c4.done { border-color: var(--pink); background: var(--pink); }
+  @keyframes pop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.3); }
+    100% { transform: scale(1); }
+  }
+  .ring.done::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    border-right: 2px solid #1A1406;
+    border-bottom: 2px solid #1A1406;
+    transform: rotate(45deg) translate(-1px, -1px);
+  }
+  .task-text {
+    flex: 1;
+    font-size: 18px;
+    word-break: break-word;
+  }
+  .task-text.done {
+    color: var(--done);
+    text-decoration: line-through;
+  }
+  /* Wraps the task text + its duration/deadline meta line, stacked vertically */
+  .task-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  /* Small "⏱ 25 min · Done by 4:15 PM" line under each task */
+  .task-meta {
+    font-size: 13px;
+    color: var(--cream);
+  }
+  .task-meta .deadline { color: var(--accent); font-weight: 500; }
+  /* Turns red/coral if the deadline has passed and the task is still open */
+  .task-meta.overdue .deadline { color: var(--coral); font-weight: 600; }
+  /* Turns teal while the task's scheduled window is currently happening */
+  .task-meta.active .deadline { color: var(--teal); font-weight: 600; }
+  .delete {
+    background: none;
+    border: none;
+    color: var(--cream);
+    font-size: 22px;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.15s;
+  }
+  .delete:hover { color: #D9695B; }
+
+  .empty {
+    text-align: center;
+    color: var(--cream);
+    font-family: 'Fraunces', serif;
+    font-style: italic;
+    font-size: 19px;
+    padding: 60px 0;
+  }
+</style>
+</head>
+<body>
+<!-- Full-page canvas: Three.js renders the drifting 3D wireframe shapes here -->
+<canvas id="bg-canvas"></canvas>
+
+<div class="wrap">
+  <div class="app">
+
+    <!-- Header: logo + live clock -->
+    <div class="top-row">
+      <div class="eyebrow">TaskFlow</div>
+      <div class="clock" id="clock"></div>
+    </div>
+
+    <!-- Headline: text is swapped every 10s by the rotating-tagline script -->
+    <h1 id="tagline">Let's get flowing</h1>
+
+    <!-- Today's date, filled in by JS on load -->
+    <div class="date" id="date"></div>
+
+    <!-- Dotted flow line #1 (under the date) -->
+    <svg class="flow-thread" width="900" height="10" viewBox="0 0 900 10" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="threadGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#9B7FE8"></stop>
+          <stop offset="25%" stop-color="#4FD3B5"></stop>
+          <stop offset="50%" stop-color="#E3A74C"></stop>
+          <stop offset="75%" stop-color="#F0866B"></stop>
+          <stop offset="100%" stop-color="#E86FA0"></stop>
+        </linearGradient>
+      </defs>
+      <path d="M0,5 L900,5"></path>
+    </svg>
+
+    <!-- Quote card: click anywhere on it to show a new random quote.
+         tilt-wrap listens for mouse position and rotates the card in 3D. -->
+    <div class="tilt-wrap" id="tilt-wrap">
+      <div class="quote-card" id="quote-card">
+        <p class="quote-text" id="quote-text"></p>
+        <p class="quote-author" id="quote-author"></p>
+        <p class="quote-hint">Tap for another</p>
+      </div>
+    </div>
+
+    <!-- Dotted flow line #2 (under the quote card) — reverse direction, different speed -->
+    <svg class="flow-thread" width="900" height="10" viewBox="0 0 900 10" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="threadGrad2" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#4FD3B5"></stop>
+          <stop offset="25%" stop-color="#E3A74C"></stop>
+          <stop offset="50%" stop-color="#F0866B"></stop>
+          <stop offset="75%" stop-color="#E86FA0"></stop>
+          <stop offset="100%" stop-color="#9B7FE8"></stop>
+        </linearGradient>
+      </defs>
+      <path d="M0,5 L900,5" style="stroke: url(#threadGrad2); animation-duration: 3.1s; animation-direction: reverse;"></path>
+    </svg>
+
+    <!-- Add-task form: type a task, then pick a start and end time to schedule it
+         for later in the day (e.g. 10:00 PM – 11:00 PM). The schedule is optional —
+         leave both blank to add a task with no set time. -->
+    <form id="task-form">
+      <input type="text" id="task-input" placeholder="Add something to the list…" autocomplete="off">
+      <!-- Grouped start/end time fields, each with a small label above it so it's
+           clear what "--:--" means instead of two mystery boxes -->
+      <div class="time-group">
+        <label class="time-label" for="start-input">Start</label>
+        <input type="time" id="start-input" title="Start time">
+      </div>
+      <span class="time-sep">→</span>
+      <div class="time-group">
+        <label class="time-label" for="end-input">End</label>
+        <input type="time" id="end-input" title="End time">
+      </div>
+      <button type="submit">Add</button>
+    </form>
+
+    <!-- Dotted flow line #3 (under the input form) — faster animation -->
+    <svg class="flow-thread" width="900" height="10" viewBox="0 0 900 10" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="threadGrad3" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#E86FA0"></stop>
+          <stop offset="25%" stop-color="#9B7FE8"></stop>
+          <stop offset="50%" stop-color="#4FD3B5"></stop>
+          <stop offset="75%" stop-color="#E3A74C"></stop>
+          <stop offset="100%" stop-color="#F0866B"></stop>
+        </linearGradient>
+      </defs>
+      <path d="M0,5 L900,5" style="stroke: url(#threadGrad3); animation-duration: 1.9s;"></path>
+    </svg>
+
+    <!-- Progress row: rotating 3D orb (colored by % complete) + text + gradient bar -->
+    <div class="progress-row">
+      <canvas id="orb-canvas"></canvas>
+      <div class="progress-info">
+        <div class="stats-text" id="stats-text"></div>
+        <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Task list: populated entirely by JS (render() function below) -->
+    <ul id="task-list"></ul>
+    <div class="empty" id="empty-state" style="display:none;">A quiet list. Add the first thing on your mind.</div>
+  </div>
+</div>
+
+<!-- Three.js library, used for the background shapes and the progress orb -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+  /* ---------- Date + live clock ----------
+     Updates the date/time text once immediately, then every 15s
+     (frequent enough to stay accurate, cheap enough not to matter). */
+  const dateEl = document.getElementById('date');
+  const clockEl = document.getElementById('clock');
+  function updateClock() {
+    const now = new Date();
+    dateEl.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    clockEl.textContent = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  }
+  updateClock();
+  setInterval(updateClock, 1000 * 15);
+
+  /* ---------- Rotating tagline ----------
+     Cycles through the array below, one phrase every 10 seconds.
+     Fades the heading out, swaps the text, then fades it back in. */
+  const taglines = [
+    "Organize today. Achieve tomorrow.",
+    "Plan better. Do more.",
+    "Your tasks, simplified.",
+    "Turn plans into progress.",
+    "Stay organized. Stay productive.",
+    "Manage every task with confidence.",
+    "Where productivity begins.",
+    "Every task. Every day.",
+    "Make every minute count.",
+    "Your productivity, your way."
+  ];
+  const taglineEl = document.getElementById('tagline');
+  let taglineIndex = 0;
+  function showNextTagline() {
+    // Fade out
+    taglineEl.style.opacity = 0;
+    taglineEl.style.transform = 'translateY(6px)';
+    // Wait for the fade-out transition to finish, then swap text and fade back in
+    setTimeout(() => {
+      taglineIndex = (taglineIndex + 1) % taglines.length;  // loop back to 0 at the end
+      taglineEl.textContent = taglines[taglineIndex];
+      taglineEl.style.opacity = 1;
+      taglineEl.style.transform = 'translateY(0)';
+    }, 400);
+  }
+  taglineEl.textContent = taglines[0];   // show the first tagline immediately on load
+  setInterval(showNextTagline, 10000);   // then rotate every 10 seconds
+
+  /* ---------- 3D background: drifting wireframe field ----------
+     Sets up a Three.js scene with ~40 small icosahedron wireframes
+     scattered in space. Each one slowly rotates and bobs up and down,
+     and the whole camera nudges slightly toward the mouse for a
+     parallax effect. */
+  const bgCanvas = document.getElementById('bg-canvas');
+  const bgRenderer = new THREE.WebGLRenderer({ canvas: bgCanvas, alpha: true, antialias: true });
+  bgRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const bgScene = new THREE.Scene();
+  const bgCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+  bgCamera.position.z = 18;
+
+  function resizeBg() {
+    bgRenderer.setSize(window.innerWidth, window.innerHeight);
+    bgCamera.aspect = window.innerWidth / window.innerHeight;
+    bgCamera.updateProjectionMatrix();
+  }
+  resizeBg();
+  window.addEventListener('resize', resizeBg);   // keep the 3D scene sized to the window
+
+  // Build the field of floating wireframe shapes
+  const shapes = [];
+  const shapeGeo = new THREE.IcosahedronGeometry(1, 0);  // shared geometry, reused for every shape (efficient)
+  const colors = [0xE3A74C, 0x9B7FE8, 0x4FD3B5, 0xF0866B, 0xE86FA0];  // 5-color palette, cycled through
+  for (let i = 0; i < 40; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colors[i % colors.length],
+      wireframe: true,
+      transparent: true,
+      opacity: 0.28 + Math.random() * 0.24   // slight random variation so they don't look uniform
+    });
+    const mesh = new THREE.Mesh(shapeGeo, mat);
+    const scale = 0.3 + Math.random() * 0.9;
+    mesh.scale.setScalar(scale);
+    mesh.position.set(
+      (Math.random() - 0.5) * 30,   // scatter shapes randomly across x, y, z
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20 - 5
+    );
+    // Store each shape's own animation values so they don't all move identically
+    mesh.userData = {
+      rotSpeed: (Math.random() - 0.5) * 0.006,
+      floatSpeed: 0.2 + Math.random() * 0.4,
+      floatOffset: Math.random() * Math.PI * 2,
+      baseY: mesh.position.y
+    };
+    bgScene.add(mesh);
+    shapes.push(mesh);
+  }
+
+  // Track mouse position (as a -0.5 to 0.5 fraction of the screen) for the camera parallax
+  let mouseX = 0, mouseY = 0;
+  window.addEventListener('mousemove', (e) => {
+    mouseX = (e.clientX / window.innerWidth - 0.5);
+    mouseY = (e.clientY / window.innerHeight - 0.5);
+  });
+
+  const clock = new THREE.Clock();
+  function animateBg() {
+    requestAnimationFrame(animateBg);   // reschedules itself every frame (~60fps)
+    const t = clock.getElapsedTime();
+    shapes.forEach(mesh => {
+      // Continuous slow rotation
+      mesh.rotation.x += mesh.userData.rotSpeed;
+      mesh.rotation.y += mesh.userData.rotSpeed * 1.3;
+      // Gentle up/down bobbing using a sine wave, offset per-shape so they're not in sync
+      mesh.position.y = mesh.userData.baseY + Math.sin(t * mesh.userData.floatSpeed + mesh.userData.floatOffset) * 0.6;
+    });
+    // Smoothly ease the camera toward the mouse position (parallax effect)
+    bgCamera.position.x += (mouseX * 2 - bgCamera.position.x) * 0.03;
+    bgCamera.position.y += (-mouseY * 2 - bgCamera.position.y) * 0.03;
+    bgCamera.lookAt(0, 0, 0);
+    bgRenderer.render(bgScene, bgCamera);
+  }
+  animateBg();
+
+  /* ---------- 3D progress orb ----------
+     A single small rotating wireframe icosahedron next to the progress
+     bar. Its color blends from gray toward a cycling rainbow hue as
+     more tasks get completed (orbTargetProgress goes from 0 to 1). */
+  const orbCanvas = document.getElementById('orb-canvas');
+  const orbRenderer = new THREE.WebGLRenderer({ canvas: orbCanvas, alpha: true, antialias: true });
+  orbRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  orbRenderer.setSize(64, 64);
+  const orbScene = new THREE.Scene();
+  const orbCamera = new THREE.PerspectiveCamera(45, 1, 0.1, 10);
+  orbCamera.position.z = 3;
+  const orbMat = new THREE.MeshBasicMaterial({ color: 0x545C67, wireframe: true });
+  const orbMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), orbMat);
+  orbScene.add(orbMesh);
+
+  const grayColor = new THREE.Color(0x545C67);           // resting color when 0 tasks are done
+  const orbHues = [0x9B7FE8, 0x4FD3B5, 0xE3A74C, 0xF0866B, 0xE86FA0];  // colors it cycles through as progress rises
+  let orbTargetProgress = 0;   // 0 = no tasks done, 1 = all tasks done (set by render() below)
+  const orbClock = new THREE.Clock();
+
+  function animateOrb() {
+    requestAnimationFrame(animateOrb);
+    orbMesh.rotation.x += 0.008;
+    orbMesh.rotation.y += 0.012;
+    const t = orbClock.getElapsedTime();
+    // Continuously cycle through the palette over time (independent of progress)
+    const pos = (t * 0.12) % orbHues.length;
+    const idx = Math.floor(pos);
+    const nextIdx = (idx + 1) % orbHues.length;
+    const frac = pos - idx;
+    const cycled = new THREE.Color().lerpColors(
+      new THREE.Color(orbHues[idx]),
+      new THREE.Color(orbHues[nextIdx]),
+      frac
+    );
+    // Blend from gray to the cycling color based on how much progress has been made
+    orbMat.color.lerpColors(grayColor, cycled, orbTargetProgress);
+    const scale = 1 + orbTargetProgress * 0.18;   // orb grows slightly as more tasks complete
+    orbMesh.scale.setScalar(scale);
+    orbRenderer.render(orbScene, orbCamera);
+  }
+  animateOrb();
+
+  /* ---------- Quote card 3D tilt ----------
+     Listens for mouse movement over the card and rotates it based on
+     cursor position relative to the card's center, creating a
+     "floating card" tilt effect. Resets when the mouse leaves. */
+  const tiltWrap = document.getElementById('tilt-wrap');
+  const quoteCard = document.getElementById('quote-card');
+  tiltWrap.addEventListener('mousemove', (e) => {
+    const rect = quoteCard.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    quoteCard.style.transform = `rotateY(${x * 10}deg) rotateX(${-y * 10}deg) scale(1.01)`;
+  });
+  tiltWrap.addEventListener('mouseleave', () => {
+    quoteCard.style.transform = 'rotateY(0deg) rotateX(0deg) scale(1)';
+  });
+
+  /* ---------- Quotes ----------
+     Static array of quote objects. showQuote() picks a random one
+     (never repeating the last one shown) and cross-fades the text. */
+  const quotes = [
+    { text: "The secret of getting ahead is getting started.", author: "Mark Twain" },
+    { text: "Small daily improvements are the key to staggering long-term results.", author: "James Clear" },
+    { text: "Do the hard jobs first. The easy jobs will take care of themselves.", author: "Dale Carnegie" },
+    { text: "Action is the foundational key to all success.", author: "Pablo Picasso" },
+    { text: "You don't have to see the whole staircase, just take the first step.", author: "Martin Luther King Jr." },
+    { text: "A year from now you may wish you had started today.", author: "Karen Lamb" },
+    { text: "Focus on being productive instead of busy.", author: "Tim Ferriss" },
+    { text: "Well begun is half done.", author: "Aristotle" },
+    { text: "What you do today can improve all your tomorrows.", author: "Ralph Marston" },
+    { text: "One task at a time is the quiet art of finishing things.", author: "TaskFlow" }
+  ];
+  const quoteText = document.getElementById('quote-text');
+  const quoteAuthor = document.getElementById('quote-author');
+  let lastQuote = -1;
+
+  function showQuote() {
+    let i = Math.floor(Math.random() * quotes.length);
+    // Re-roll if we happened to pick the same quote that's already showing
+    if (quotes.length > 1) { while (i === lastQuote) i = Math.floor(Math.random() * quotes.length); }
+    lastQuote = i;
+    // Fade out, then swap the text and fade back in (matches the CSS opacity transition)
+    quoteText.style.opacity = 0;
+    quoteAuthor.style.opacity = 0;
+    setTimeout(() => {
+      quoteText.textContent = '"' + quotes[i].text + '"';
+      quoteAuthor.textContent = '— ' + quotes[i].author;
+      quoteText.style.opacity = 1;
+      quoteAuthor.style.opacity = 1;
+    }, 180);
+  }
+  quoteCard.addEventListener('click', showQuote);   // clicking the card shows a new quote
+  showQuote();   // show one immediately on page load
+
+  /* ---------- Tasks ----------
+     `tasks` is the single source of truth (an array of
+     {id, text, done, startAt, endAt}). Every change calls render(),
+     which wipes and rebuilds the <ul> from this array — a simple
+     one-way data flow pattern.
+     - startAt / endAt: Date objects for the scheduled window
+       (e.g. 10:00 PM – 11:00 PM). Both are null if no schedule was set. */
+  let tasks = [
+    { id: 1, text: 'Move your mouse over the quote card', done: false, startAt: null, endAt: null },
+    { id: 2, text: 'Add your first real task below', done: false, startAt: null, endAt: null }
+  ];
+
+  const form = document.getElementById('task-form');
+  const input = document.getElementById('task-input');
+  const startInput = document.getElementById('start-input');
+  const endInput = document.getElementById('end-input');
+  const list = document.getElementById('task-list');
+  const statsText = document.getElementById('stats-text');
+  const barFill = document.getElementById('bar-fill');
+  const emptyState = document.getElementById('empty-state');
+
+  // Formats a Date as a short local time string, e.g. "4:15 PM"
+  function formatTime(date) {
+    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
+
+  // Formats a duration in minutes as a friendly string, e.g. "1h 30m" or "45 min"
+  function formatDuration(totalMinutes) {
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    if (h === 0) return `${m} min`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+  }
+
+  // Converts a "HH:MM" value from an <input type="time"> into today's Date object.
+  // If that time has already passed today, it's assumed to mean tomorrow instead —
+  // so scheduling "10 PM" at 11 PM tonight correctly means tomorrow at 10 PM.
+  function timeStringToDate(timeStr) {
+    if (!timeStr) return null;
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    const date = new Date();
+    date.setHours(hours, minutes, 0, 0);
+    if (date < new Date()) date.setDate(date.getDate() + 1);
+    return date;
+  }
+
+  function render() {
+    list.innerHTML = '';   // clear the current list before rebuilding it
+
+    // Empty-state: no tasks at all
+    if (tasks.length === 0) {
+      emptyState.style.display = 'block';
+      statsText.textContent = 'No tasks yet';
+      barFill.style.width = '0%';
+      orbTargetProgress = 0;
+      return;
+    }
+    emptyState.style.display = 'none';
+
+    // Update the "X of Y done" text, the progress bar width, and the 3D orb's progress
+    const doneCount = tasks.filter(t => t.done).length;
+    const fraction = doneCount / tasks.length;
+    statsText.textContent = `${doneCount} of ${tasks.length} done`;
+    barFill.style.width = Math.round(fraction * 100) + '%';
+    orbTargetProgress = fraction;
+
+    // Build one <li> per task
+    tasks.forEach(task => {
+      const li = document.createElement('li');
+
+      // Cycle each task through 5 ring colors (c0-c4) based on its id
+      const colorClass = 'c' + (task.id % 5);
+      const ring = document.createElement('div');
+      ring.className = 'ring ' + colorClass + (task.done ? ' done' : '');
+      ring.onclick = () => { task.done = !task.done; render(); };  // toggle done, then re-render
+
+      const text = document.createElement('span');
+      text.className = 'task-text' + (task.done ? ' done' : '');
+      text.textContent = task.text;
+
+      // Wrap the task text + optional duration/deadline line together
+      const main = document.createElement('div');
+      main.className = 'task-main';
+      main.appendChild(text);
+
+      // Only show the meta line if this task has a scheduled time window
+      if (task.startAt && task.endAt) {
+        const now = new Date();
+        const overdue = !task.done && now > task.endAt;        // window has passed, not finished
+        const active = !task.done && now >= task.startAt && now <= task.endAt; // happening right now
+        const durationMins = Math.round((task.endAt - task.startAt) / 60000);  // ms → minutes
+
+        const meta = document.createElement('div');
+        meta.className = 'task-meta' + (overdue ? ' overdue' : active ? ' active' : '');
+
+        // Build a readable sentence: schedule window, duration, and a "done by" style line
+        let sentence;
+        if (overdue) {
+          sentence = `Was scheduled ${formatTime(task.startAt)}–${formatTime(task.endAt)} · <span class="deadline">Overdue — due by ${formatTime(task.endAt)}</span>`;
+        } else if (active) {
+          sentence = `In progress now · <span class="deadline">Done by ${formatTime(task.endAt)}</span>`;
+        } else {
+          sentence = `Duration ${formatDuration(durationMins)} · <span class="deadline">Done by ${formatTime(task.endAt)}</span>`;
+        }
+        meta.innerHTML = `⏱ ${sentence}`;
+        main.appendChild(meta);
+      }
+
+      const del = document.createElement('button');
+      del.className = 'delete';
+      del.innerHTML = '&times;';
+      del.onclick = () => {
+        li.classList.add('removing');   // triggers the CSS slide-out animation
+        setTimeout(() => {
+          tasks = tasks.filter(t => t.id !== task.id);   // actually remove it after the animation
+          render();
+        }, 180);
+      };
+
+      li.appendChild(ring);
+      li.appendChild(main);
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+  }
+
+  // Handle the "Add" form submission: create a new task and re-render
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();   // stop the page from reloading (default form behavior)
+    const value = input.value.trim();
+    if (!value) return;   // ignore empty submissions
+
+    // Read the optional start/end schedule. Both must be filled in to count.
+    let startAt = timeStringToDate(startInput.value);
+    let endAt = timeStringToDate(endInput.value);
+    if (startAt && endAt) {
+      // If the end time rolled over to "tomorrow" but start didn't (e.g. 11 PM – 12 AM),
+      // push the end date forward a day so it's still after the start.
+      if (endAt <= startAt) endAt.setDate(endAt.getDate() + 1);
+    } else {
+      startAt = null;
+      endAt = null;
+    }
+
+    tasks.push({
+      id: Date.now(),          // Date.now() gives each task a unique id
+      text: value,
+      done: false,
+      startAt: startAt,
+      endAt: endAt
+    });
+    input.value = '';
+    startInput.value = '';
+    endInput.value = '';
+    render();
+  });
+
+  render();   // initial render on page load
+
+  // Re-render every 30s so any scheduled task flips live between
+  // "Scheduled" → "Now" → "Overdue" as the clock moves
+  setInterval(render, 30000);
+</script>
+</body>
+</html>
