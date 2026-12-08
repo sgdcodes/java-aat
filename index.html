@@ -553,6 +553,12 @@
     font-size: 15px;
     color: var(--cream);
   }
+  .reminder-rules {
+    margin: 0 0 18px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
 
   .empty {
     text-align: center;
@@ -661,6 +667,7 @@
 
     <!-- The reminder thread in TaskFlow.java writes these lines. -->
     <div id="reminders">__REMINDERS__</div>
+    <p class="reminder-rules">If the start is inside the next 60 minutes, the reminder says “Starting soon”. If the time window has started, it says “In progress”. If the end has passed and the task is still open, it says “Overdue”. Each of those is sent once for that task.</p>
 
     <!-- Progress row: rotating 3D orb (colored by % complete) + text + gradient bar -->
     <div class="progress-row">
